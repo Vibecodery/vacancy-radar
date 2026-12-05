@@ -1,0 +1,10 @@
+services:
+  vacancy-bot:
+    build: .
+    container_name: vacancy-bot
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    volumes:
+      - ./data:/app/data

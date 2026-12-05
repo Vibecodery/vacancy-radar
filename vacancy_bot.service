@@ -1,0 +1,17 @@
+[Unit]
+Description=Vacancy Telegram bot (work.ua / robota.ua / olx.ua)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Поправьте пользователя и путь под свой VPS
+User=deploy
+WorkingDirectory=/opt/vacancy-bot
+ExecStart=/opt/vacancy-bot/venv/bin/python main.py
+Restart=always
+RestartSec=10
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

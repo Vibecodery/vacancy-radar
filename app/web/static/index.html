@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Vacancy Radar — Панель мониторинга</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand-row">
+      <div class="brand">
+        <div class="brand-logo">V</div>
+        <div>
+          <div class="brand-title">Vacancy Radar</div>
+          <div class="brand-sub">
+            <span class="pulse-dot" id="statusDot"></span>
+            <span id="statusLabel">Подключение...</span>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-icon btn-ghost" id="btnTheme" title="Переключить тему">🌙</button>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-btn active" data-view="feed">
+        <span class="nav-left">📰 Лента вакансий</span>
+        <span class="nav-badge" id="navTotal">0</span>
+      </button>
+      <button class="nav-btn" data-view="saved">
+        <span class="nav-left">⭐ Избранное</span>
+        <span class="nav-badge" id="navSaved">0</span>
+      </button>
+      <button class="nav-btn" data-view="crm">
+        <span class="nav-left">📋 Отклики (CRM)</span>
+        <span class="nav-badge" id="navCrm">0</span>
+      </button>
+      <button class="nav-btn" data-view="settings">
+        <span class="nav-left">🎛 Настройки и фильтры</span>
+      </button>
+      <button class="nav-btn" data-view="blacklist">
+        <span class="nav-left">⛔ Чёрный список</span>
+        <span class="nav-badge" id="navBlocked">0</span>
+      </button>
+      <button class="nav-btn" data-view="stats">
+        <span class="nav-left">📊 Статистика</span>
+      </button>
+      <button class="nav-btn hidden" id="navAdminBtn" data-view="admin">
+        <span class="nav-left">👑 Пользователи</span>
+        <span class="nav-badge" id="navPendingUsers">0</span>
+      </button>
+    </nav>
+
+    <div class="user-pill hidden" id="userPill">
+      <div>
+        <div class="user-pill-name" id="userPillName">Профиль</div>
+        <div class="user-pill-sub" id="userPillSub">аккаунт</div>
+      </div>
+      <button class="btn btn-sm btn-ghost" id="btnLogout" title="Выйти из аккаунта">🚪</button>
+    </div>
+
+    <div class="side-section">
+      <div class="side-label">Источники (Live SSE)</div>
+      <div id="sidebarSources"></div>
+    </div>
+
+    <div class="side-actions">
+      <button class="btn btn-primary" id="btnCheckNow">⚡ Проверить сейчас</button>
+      <button class="btn" id="btnPause">⏸ Пауза рассылки</button>
+      <div class="kbd-hint">Горячие клавиши: <code>/</code> поиск · <code>R</code> проверить</div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- VIEW: FEED / SAVED / CRM -->
+    <section id="viewFeed">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title" id="feedHeading">Лента вакансий</h1>
+          <div class="page-sub">Work.ua · robota.ua · OLX — мгновенная синхронизация (SSE)</div>
+        </div>
+        <div class="header-actions">
+          <div id="queueBanner" class="hidden">
+            <button class="btn btn-sm" id="btnClearQueue">✅ Очистить очередь (<span id="queueCnt">0</span>)</button>
+          </div>
+          <button class="btn btn-sm" id="btnExportCsv" title="Выгрузить текущий список в Excel CSV">⬇ Экспорт CSV</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Всего в базе</div>
+          <div class="kpi-val" id="kpiTotal">0</div>
+          <div class="kpi-sub">уникальных вакансий</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Отправлено сегодня</div>
+          <div class="kpi-val" id="kpiToday" style="color: var(--green);">0</div>
+          <div class="kpi-sub">в Telegram-чат</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Избранное / CRM</div>
+          <div class="kpi-val" id="kpiSaved" style="color: var(--amber);">0</div>
+          <div class="kpi-sub" id="kpiCrmSub">0 откликов · 0 собес.</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Очередь / Блок</div>
+          <div class="kpi-val" id="kpiPending">0</div>
+          <div class="kpi-sub" id="kpiBlockedSub">0 компаний скрыто</div>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <input class="search-input" id="searchInput" type="search" placeholder="Поиск (/): название, компания, город, заметка..." />
+        <select class="sort-select" id="sortSelect" aria-label="Сортировка">
+          <option value="newest">🕒 Сначала новые</option>
+          <option value="salary_desc">💰 Зарплата ↓</option>
+          <option value="salary_asc">💰 Зарплата ↑</option>
+        </select>
+        <div class="pill-group" id="tabPills">
+          <button class="pill active" data-tab="all">Все</button>
+          <button class="pill" data-tab="sent">Отправленные</button>
+          <button class="pill" data-tab="pending">Очередь</button>
+          <button class="pill" data-tab="hidden">Скрытые</button>
+        </div>
+        <div class="pill-group hidden" id="crmPills">
+          <button class="pill active" data-stage="">Все отклики</button>
+          <button class="pill" data-stage="applied">📨 Откликнулся</button>
+          <button class="pill" data-stage="interview">🗓 Собеседование</button>
+          <button class="pill" data-stage="offer">🎉 Оффер</button>
+          <button class="pill" data-stage="rejected">❌ Отказ</button>
+        </div>
+        <div class="pill-group" id="srcPills">
+          <button class="pill active" data-src="">Все сайты</button>
+          <button class="pill" data-src="workua">Work.ua</button>
+          <button class="pill" data-src="rabota">robota.ua</button>
+          <button class="pill" data-src="olx">OLX</button>
+        </div>
+        <div class="pill-group">
+          <button class="pill" id="pillRemote">🌍 Удалёнка</button>
+          <button class="pill" id="pillSalary">💰 С ЗП</button>
+        </div>
+      </div>
+
+      <div id="vacList" class="vac-list"></div>
+      <div id="loadMoreWrap" class="hidden" style="text-align:center; margin-top:18px;">
+        <button class="btn" id="btnLoadMore">Показать ещё</button>
+      </div>
+    </section>
+
+    <!-- VIEW: SETTINGS -->
+    <section id="viewSettings" class="hidden">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Настройки и фильтры</h1>
+          <div class="page-sub">Изменения сразу сохраняются в SQLite и применяются в Telegram-боте</div>
+        </div>
+        <button class="btn btn-primary" id="btnSaveSettings">💾 Сохранить настройки</button>
+      </div>
+
+      <div class="settings-grid">
+        <div class="panel">
+          <div class="panel-title">🔑 Ключевые слова</div>
+          <div class="panel-hint">Введите слово или фразу и нажмите Enter (поддерживаются RU/UK синонимы)</div>
+          <div class="chips-box" id="chipsKeywords"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">🚫 Слова-исключения</div>
+          <div class="panel-hint">Вакансии с этими словами отбрасываются автоматически</div>
+          <div class="chips-box" id="chipsExclude"></div>
+        </div>
+
+        <div class="panel full">
+          <div class="panel-title">🏙 Города и удалёнка</div>
+          <div class="panel-hint">Оставьте пустым для поиска по всей Украине. Добавьте «удалённо» для удалённых вакансий.</div>
+          <div class="chips-box" id="chipsCities"></div>
+          <div class="quick-chips" id="quickCities"></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">🎯 Нативные фильтры сайтов</div>
+          <div class="panel-hint">Применяются прямо на стороне Work.ua, robota.ua и OLX</div>
+          <div class="toggle-list">
+            <div class="toggle-row">
+              <div><div class="toggle-name">📄 Кандидатам без резюме</div><div class="toggle-desc">Work.ua (noresume), robota.ua (NoCv), OLX (резюме необов'язкове)</div></div>
+              <label class="switch"><input type="checkbox" id="swNoCv"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🌱 Кандидатам без досвіду</div><div class="toggle-desc">Сайтовый фильтр на всех 3 площадках</div></div>
+              <label class="switch"><input type="checkbox" id="swNoExp"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">♿ Людям з інвалідністю</div><div class="toggle-desc">Сайтовый фильтр на всех 3 площадках</div></div>
+              <label class="switch"><input type="checkbox" id="swDisab"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🎓 Студентам</div><div class="toggle-desc">Work.ua (student) и OLX (for_students)</div></div>
+              <label class="switch"><input type="checkbox" id="swStudents"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🛡️ Бронювання працівників</div><div class="toggle-desc">Work.ua (deferment) и robota.ua (isReservation)</div></div>
+              <label class="switch"><input type="checkbox" id="swReservation"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🪖 Без военных вакансий</div><div class="toggle-desc">Отсеивать ЗСУ, ТрО, НГУ, в/ч, центры рекрутинга (нативно на robota.ua + фильтр на Work.ua/OLX)</div></div>
+              <label class="switch"><input type="checkbox" id="swNoMilitary"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🏢 Без кадровых агентств</div><div class="toggle-desc">Только прямые работодатели (Work.ua и robota.ua)</div></div>
+              <label class="switch"><input type="checkbox" id="swNoAgencies"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">📞 Только с телефоном</div><div class="toggle-desc">Сайтовый фильтр Work.ua (has_phone=1)</div></div>
+              <label class="switch"><input type="checkbox" id="swHasPhone"><span class="slider"></span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">📡 Активные сайты и режимы</div>
+          <div class="panel-hint">Площадки, дедупликация и строгость фильтров</div>
+          <div class="toggle-list">
+            <div class="toggle-row">
+              <div><div class="toggle-name">🔵 Work.ua</div><div class="toggle-desc">HTML-поиск + фильтры + метка 💬 Чат</div></div>
+              <label class="switch"><input type="checkbox" id="swSrcWorkua"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🟣 robota.ua</div><div class="toggle-desc">GraphQL BY_DATE + REST fallback</div></div>
+              <label class="switch"><input type="checkbox" id="swSrcRabota"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🟢 OLX Робота</div><div class="toggle-desc">Только основная выдача, сортировка по новизне</div></div>
+              <label class="switch"><input type="checkbox" id="swSrcOlx"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🔁 Кросс-сайт дедупликация</div><div class="toggle-desc">Не присылать дубль с Work.ua и robota.ua</div></div>
+              <label class="switch"><input type="checkbox" id="swCross"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">🎯 Требовать ВСЕ ключевые слова</div><div class="toggle-desc">Выкл = достаточно хотя бы одного совпадения</div></div>
+              <label class="switch"><input type="checkbox" id="swAllKw"><span class="slider"></span></label>
+            </div>
+            <div class="toggle-row">
+              <div><div class="toggle-name">💰 Строгий фильтр по зарплате</div><div class="toggle-desc">Скрывать вакансии без указанной ЗП (при ЗП &gt; 0)</div></div>
+              <label class="switch"><input type="checkbox" id="swStrict"><span class="slider"></span></label>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">📊 Тип занятости</div>
+          <div class="panel-hint">Пусто = любая занятость. Передаётся нативно на Work.ua и OLX.</div>
+          <div class="pill-group" id="empPills">
+            <button type="button" class="pill" data-emp="полная">Полная</button>
+            <button type="button" class="pill" data-emp="частичная">Частичная / подработка</button>
+            <button type="button" class="pill" data-emp="удалёнка">Удалёнка</button>
+            <button type="button" class="pill" data-emp="гибрид">Гибрид</button>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-title">✍️ Визитка / шаблон быстрого отклика</div>
+          <div class="panel-hint">Копируется в 1 клик с кнопки «📋 Отклик» на любой вакансии. Подстановки: <code>{title}</code>, <code>{company}</code></div>
+          <div class="note-editor" style="margin-top:0;">
+            <textarea id="inReplyTemplate" placeholder="Здравствуйте! Интересует вакансия «{title}»..."></textarea>
+          </div>
+        </div>
+
+        <div class="panel full">
+          <div class="panel-title">🌙 Тихие часы</div>
+          <div class="panel-hint">Ночью парсер продолжает собирать вакансии в очередь, а утром присылает 1 дайджест</div>
+          <div class="toggle-row" style="margin-bottom:14px;">
+            <div><div class="toggle-name">Включить тихие часы</div><div class="toggle-desc">Ручная проверка (/check и кнопка в дашборде) работает всегда</div></div>
+            <label class="switch"><input type="checkbox" id="swQuiet"><span class="slider"></span></label>
+          </div>
+          <div class="num-grid">
+            <div class="field">
+              <label for="inQuietStart">Начало тишины</label>
+              <input id="inQuietStart" type="time" value="23:00" />
+            </div>
+            <div class="field">
+              <label for="inQuietEnd">Конец тишины</label>
+              <input id="inQuietEnd" type="time" value="08:00" />
+            </div>
+            <div class="field">
+              <label>Быстрые пресеты</label>
+              <div class="quick-chips" style="margin-top:2px;">
+                <button type="button" class="quick-chip" data-qpreset="23:00,08:00">23:00–08:00</button>
+                <button type="button" class="quick-chip" data-qpreset="22:00,08:00">22:00–08:00</button>
+                <button type="button" class="quick-chip" data-qpreset="00:00,09:00">00:00–09:00</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel full">
+          <div class="panel-title">⚙️ Числовые параметры</div>
+          <div class="panel-hint">Зарплата, частота опроса и защита от спам-взрыва</div>
+          <div class="num-grid">
+            <div class="field">
+              <label for="inSalary">Мин. зарплата (грн, 0 = любая)</label>
+              <input id="inSalary" type="number" min="0" step="1000" />
+            </div>
+            <div class="field" id="fieldInterval">
+              <label for="inInterval">Интервал опроса (сек, мин. 30)</label>
+              <input id="inInterval" type="number" min="30" step="10" />
+            </div>
+            <div class="field">
+              <label for="inMaxSend">Анти-флуд: макс. сообщений за цикл</label>
+              <input id="inMaxSend" type="number" min="1" max="100" step="1" />
+            </div>
+          </div>
+        </div>
+
+        <div class="panel full">
+          <div class="panel-title">🔐 Логин и пароль для входа из браузера</div>
+          <div class="panel-hint" id="credHint">Можно задать резервный логин и пароль (помимо входа через Telegram)</div>
+          <div class="num-grid">
+            <div class="field">
+              <label for="inCredUser">Логин (латиница, 3–32 симв.)</label>
+              <input id="inCredUser" type="text" placeholder="например: alex_dev" autocomplete="username" />
+            </div>
+            <div class="field">
+              <label for="inCredPass">Новый пароль (мин. 4 симв.)</label>
+              <input id="inCredPass" type="password" placeholder="••••••" autocomplete="new-password" />
+            </div>
+            <div class="field" style="display:flex; align-items:flex-end;">
+              <button type="button" class="btn btn-primary" id="btnSaveCreds" style="width:100%; justify-content:center;">🔑 Сохранить логин/пароль</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: BLACKLIST -->
+    <section id="viewBlacklist" class="hidden">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Чёрный список компаний</h1>
+          <div class="page-sub">Вакансии этих работодателей не проходят фильтр ни на одном сайте</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div style="display:flex; gap:10px; margin-bottom:16px;">
+          <input class="search-input" id="blkInput" placeholder="Название компании (например: NDA Recruitment)..." />
+          <button class="btn btn-primary" id="btnAddBlk">⛔ Заблокировать</button>
+        </div>
+        <div id="blkList"></div>
+      </div>
+    </section>
+
+    <!-- VIEW: STATS -->
+    <section id="viewStats" class="hidden">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">Статистика и здоровье парсеров</h1>
+          <div class="page-sub">Активность за последние 7 дней, распределение по площадкам и воронка CRM</div>
+        </div>
+      </div>
+      <div class="settings-grid">
+        <div class="panel">
+          <div class="panel-title">📈 Активность за 7 дней</div>
+          <div class="panel-hint">Количество найденных вакансий по дням</div>
+          <div class="chart-bars" id="daysChart"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">📡 Распределение по сайтам</div>
+          <div class="panel-hint">Всего уникальных записей в базе и статус последнего цикла</div>
+          <div id="sourceBars"></div>
+        </div>
+        <div class="panel full">
+          <div class="panel-title">📋 Воронка откликов (мини-CRM)</div>
+          <div class="panel-hint">Распределение отслеживаемых вакансий по этапам</div>
+          <div class="kpi-grid" id="crmFunnel" style="margin-bottom:0;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW: ADMIN -->
+    <section id="viewAdmin" class="hidden">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">👑 Пользователи и инвайты</h1>
+          <div class="page-sub">Управление доступом: одобрение заявок, инвайт-коды и блокировка</div>
+        </div>
+        <button class="btn btn-primary" id="btnCreateInvite">🎟 Создать инвайт-код</button>
+      </div>
+      <div class="settings-grid">
+        <div class="panel full">
+          <div class="panel-title">🎟 Активные инвайт-коды</div>
+          <div class="panel-hint">Дают мгновенную регистрацию без ожидания одобрения</div>
+          <div id="adminInvites"></div>
+        </div>
+        <div class="panel full">
+          <div class="panel-title">👥 Аккаунты</div>
+          <div class="panel-hint">У каждого пользователя своя лента, города, фильтры, ЧС и CRM</div>
+          <div id="adminUsers"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="auth-gate hidden" id="authGate">
+  <div class="auth-card">
+    <div class="brand-logo" style="margin:0 auto 4px;">V</div>
+    <h2>Vacancy Radar</h2>
+    <p id="authSubtitle">Войдите в свой личный кабинет через Telegram или логин/пароль.</p>
+
+    <div id="authTgBlock">
+      <button type="button" class="btn btn-tg" id="btnTgLogin" style="width:100%; justify-content:center;">✈️ Войти через Telegram</button>
+      <div id="tgWaitBox" class="tg-wait-box hidden">
+        <div style="display:flex; align-items:center; justify-content:center; gap:8px;">
+          <span class="spinner"></span>
+          <span>Жду подтверждения в Telegram…</span>
+        </div>
+        <a id="tgDeepLink" href="#" target="_blank" rel="noopener" class="btn btn-sm" style="margin-top:8px; justify-content:center;">Открыть бота ещё раз ↗</a>
+      </div>
+      <div class="auth-divider"><span>или по логину и паролю</span></div>
+    </div>
+
+    <div class="auth-tabs" id="authTabs">
+      <button type="button" class="pill active" data-auth-tab="login">Вход</button>
+      <button type="button" class="pill" data-auth-tab="register">Регистрация</button>
+    </div>
+
+    <div id="authFormLogin" class="auth-form">
+      <input type="text" id="inLoginUser" class="search-input" placeholder="Логин" autocomplete="username" />
+      <input type="password" id="inLoginPass" class="search-input" placeholder="Пароль" autocomplete="current-password" />
+      <button type="button" class="btn btn-primary" id="btnLoginSubmit" style="width:100%; justify-content:center;">🔓 Войти</button>
+    </div>
+
+    <div id="authFormReg" class="auth-form hidden">
+      <input type="text" id="inRegName" class="search-input" placeholder="Ваше имя (например: Андрей)" />
+      <input type="text" id="inRegUser" class="search-input" placeholder="Логин (латиница, 3–32 симв.)" autocomplete="username" />
+      <input type="password" id="inRegPass" class="search-input" placeholder="Пароль (мин. 4 симв.)" autocomplete="new-password" />
+      <input type="text" id="inRegInvite" class="search-input" placeholder="Инвайт-код (если есть, иначе — заявка админу)" />
+      <button type="button" class="btn btn-primary" id="btnRegSubmit" style="width:100%; justify-content:center;">✨ Создать аккаунт</button>
+    </div>
+
+    <div id="authError" class="auth-error hidden"></div>
+    <div id="authInfo" class="auth-info hidden"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
