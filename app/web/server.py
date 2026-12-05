@@ -207,6 +207,7 @@ class WebDashboard:
 
         # Персональные эндпоинты пользователя
         app.router.add_get("/api/state", self.handle_state)
+        app.router.add_get("/api/analytics", self.handle_analytics)
         app.router.add_get("/api/events", self.handle_sse)
         app.router.add_get("/api/vacancies", self.handle_vacancies)
         app.router.add_get("/api/export.csv", self.handle_export_csv)
@@ -453,6 +454,27 @@ class WebDashboard:
                 "blocked_companies": blocked,
             }
         )
+
+    async def handle_analytics(self, request: web.Request) -> web.Response:
+        user = request["user"]
+        uid = int(user["id"])
+        u_cfg = self.storage.build_user_settings(user, self.cfg)
+        q = request.query
+        ex_mil = q.get("exclude_military")
+        ex_med = q.get("exclude_medical")
+        exclude_military = u_cfg.no_military if ex_mil is None else (ex_mil == "1")
+        exclude_medical = u_cfg.no_medical if ex_med is None else (ex_med == "1")
+        include_hidden = q.get("include_hidden", "0") == "1"
+        source = (q.get("source") or "").strip().casefold()
+        data = await self.storage.market_analytics(
+            user_id=uid,
+            cfg=u_cfg,
+            exclude_military=exclude_military,
+            exclude_medical=exclude_medical,
+            source=source,
+            include_hidden=include_hidden,
+        )
+        return web.json_response(data)
 
     def _parse_list_query(self, request: web.Request) -> dict:
         q = request.query

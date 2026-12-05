@@ -687,18 +687,46 @@ async def render_stats(
     cfg = engine.storage.build_user_settings(user, engine.cfg) if user else engine.cfg
     is_paused = bool(user["paused"]) if user else engine.paused
     stats = await engine.storage.dashboard_stats(uid)
+    market = await engine.storage.market_analytics(
+        user_id=uid,
+        cfg=cfg,
+        exclude_military=cfg.no_military,
+        exclude_medical=cfg.no_medical,
+    )
+    ms = market.get("summary") or {}
     crm = stats.get("crm") or {"applied": 0, "interview": 0, "offer": 0, "rejected": 0}
     state = "⏸ пауза" if is_paused else ("🌙 тихие часы" if is_quiet_now(cfg) else "🟢 активен")
     st_map = engine.status_for(uid)
+
+    def _uah(v: int) -> str:
+        return f"{int(v):,}".replace(",", " ") + " грн"
+
     lines = [
-        f"📊 <b>Статистика и состояние</b> ({state})",
+        f"📊 <b>Статистика и рынок вакансий</b> ({state})",
         "",
         f"📦 Всего в базе: <b>{stats['total']}</b>  ·  📤 Сегодня: <b>{stats['today_sent']}</b>",
         f"⭐ Избранное: <b>{stats['saved']}</b>  ·  ⛔ Блок-лист: <b>{stats['blocked_companies']}</b>",
         f"📋 Воронка: 📨 {crm['applied']} · 🗓 {crm['interview']} · 🎉 {crm['offer']} · ❌ {crm['rejected']}",
-        "",
-        "<b>Источники:</b>",
     ]
+    if ms.get("monthly_count", 0) > 0:
+        lines.extend(
+            [
+                "",
+                "💰 <b>Зарплаты по вашей базе (мес., без опечаток):</b>",
+                f"• Медиана: <b>{_uah(ms['median'])}</b>  ·  Средняя: <b>{_uah(ms['avg'])}</b>",
+                f"• Рыночный коридор (P25–P75): <b>{_uah(ms['p25'])} – {_uah(ms['p75'])}</b>",
+                f"• С указанной ЗП: <b>{ms['with_salary_pct']}%</b> ({ms['with_salary']}/{ms['total']})"
+                + (f"  ·  🛡 С бронью: <b>{ms['reservation_count']}</b>" if ms.get("reservation_count") else ""),
+            ]
+        )
+        top_cats = [c for c in (market.get("categories") or []) if c["name"] != "📌 Прочее"][:4]
+        if top_cats:
+            lines.append("• <b>Топ сфер:</b>")
+            for c in top_cats:
+                med_s = _uah(c["median"]) if c["median"] else "без ЗП"
+                lines.append(f"  {html.escape(c['name'])}: <b>{c['count']}</b> вак. · мед. <b>{med_s}</b>")
+
+    lines.extend(["", "<b>Источники:</b>"])
     for p in PARSERS:
         sh = st_map[p.SOURCE]
         enabled = p.SOURCE in cfg.enabled_sources

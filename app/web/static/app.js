@@ -53,7 +53,13 @@ const state = {
   tgPollTimer: null,
   draft: { keywords: [], exclude: [], cities: [], employment: [] },
   webToken: localStorage.getItem("vr_web_token") || "",
+  anSource: "",
+  anNoMil: null,
+  anNoMed: null,
+  anData: null,
 };
+
+const fmtUah = (n) => (n > 0 ? `${Math.round(n).toLocaleString("ru-RU")} грн` : "—");
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -183,6 +189,7 @@ function setView(view) {
     renderBlacklist(state.data.blocked_companies);
   } else if (view === "stats" && state.data) {
     renderStats(state.data);
+    loadAnalytics();
   } else if (view === "admin") {
     loadAdminOverview();
   }
@@ -249,7 +256,10 @@ async function loadState(updateForm = false) {
 
     if (updateForm) renderSettingsForm(data.settings);
     if (state.view === "blacklist") renderBlacklist(data.blocked_companies);
-    if (state.view === "stats") renderStats(data);
+    if (state.view === "stats") {
+      renderStats(data);
+      loadAnalytics();
+    }
   } catch (err) {
     console.error(err);
   }
@@ -487,21 +497,7 @@ function renderStats(data) {
     </div>`;
   }).join("");
 
-  const maxSrc = Math.max(...Object.values(data.stats.by_source || {}), 1);
-  $("#sourceBars").innerHTML = data.sources.map((s) => {
-    const cnt = (data.stats.by_source || {})[s.source] || 0;
-    const today = (data.stats.today_by_source || {})[s.source] || 0;
-    const pct = Math.round((cnt / maxSrc) * 100);
-    const color = (SOURCE_META[s.source] || {}).color || "#6366f1";
-    return `<div class="src-bar-row">
-      <div class="src-bar-head">
-        <strong>${esc(s.name)}</strong>
-        <span style="color:var(--text-muted); font-family:var(--mono);">всего: ${cnt} · сегодня: ${today}</span>
-      </div>
-      <div class="src-track"><div class="src-fill" style="width:${pct}%; background:${color};"></div></div>
-      <div style="font-size:12px; color:var(--text-dim); margin-top:4px;">${esc(s.detail)}</div>
-    </div>`;
-  }).join("");
+  renderSourceBars(data, state.anData);
 
   const crm = data.stats.crm || { applied: 0, interview: 0, offer: 0, rejected: 0 };
   $("#crmFunnel").innerHTML = [
@@ -514,6 +510,178 @@ function renderStats(data) {
     <div class="kpi-val" style="color:${color};">${val}</div>
   </div>`).join("");
 }
+
+function renderSourceBars(data, an) {
+  const bySrcMap = {};
+  ((an && an.by_source) || []).forEach((x) => { bySrcMap[x.source] = x; });
+  const maxSrc = Math.max(
+    ...data.sources.map((s) => (bySrcMap[s.source] ? bySrcMap[s.source].count : ((data.stats.by_source || {})[s.source] || 0))),
+    1
+  );
+  $("#sourceBars").innerHTML = data.sources.map((s) => {
+    const m = bySrcMap[s.source];
+    const cnt = m ? m.count : ((data.stats.by_source || {})[s.source] || 0);
+    const today = (data.stats.today_by_source || {})[s.source] || 0;
+    const pct = Math.round((cnt / maxSrc) * 100);
+    const color = (SOURCE_META[s.source] || {}).color || "#6366f1";
+    const salInfo = m && m.median > 0
+      ? `мед. ${fmtUah(m.median)} · ср. ${fmtUah(m.avg)} · с ЗП ${m.with_salary_pct}%`
+      : `сегодня: ${today}`;
+    return `<div class="src-bar-row">
+      <div class="src-bar-head">
+        <strong>${esc(s.name)}</strong>
+        <span style="color:var(--text-muted); font-family:var(--mono); font-size:12px;">${cnt} вак. · ${esc(salInfo)}</span>
+      </div>
+      <div class="src-track"><div class="src-fill" style="width:${pct}%; background:${color};"></div></div>
+      <div style="font-size:12px; color:var(--text-dim); margin-top:4px;">${esc(s.detail)}</div>
+    </div>`;
+  }).join("");
+}
+
+async function loadAnalytics() {
+  if (state.anNoMil === null && state.data && state.data.settings) {
+    state.anNoMil = !!state.data.settings.no_military;
+    state.anNoMed = !!state.data.settings.no_medical;
+  }
+  $("#anNoMil").classList.toggle("active-green", !!state.anNoMil);
+  $("#anNoMed").classList.toggle("active-green", !!state.anNoMed);
+  document.querySelectorAll("#anSrcPills .pill").forEach((p) => {
+    p.classList.toggle("active", p.dataset.ansrc === state.anSource);
+  });
+
+  const qs = new URLSearchParams({
+    exclude_military: state.anNoMil ? "1" : "0",
+    exclude_medical: state.anNoMed ? "1" : "0",
+    source: state.anSource,
+  });
+  try {
+    const an = await api(`/api/analytics?${qs}`);
+    state.anData = an;
+    renderAnalytics(an);
+  } catch (err) {
+    toast("Ошибка загрузки аналитики: " + err.message);
+  }
+}
+
+function renderAnalytics(an) {
+  const s = an.summary || {};
+  $("#anKpiMedian").textContent = fmtUah(s.median || 0);
+  $("#anKpiAvgSub").textContent = `Средняя: ${fmtUah(s.avg || 0)} (${s.monthly_count || 0} мес. ЗП)`;
+  $("#anKpiCorridor").textContent = s.p25 && s.p75
+    ? `${Math.round(s.p25 / 1000)}к – ${Math.round(s.p75 / 1000)}к грн`
+    : "—";
+  $("#anKpiMinMaxSub").textContent = s.min && s.max
+    ? `Мин ${fmtUah(s.min)} · Макс ${fmtUah(s.max)}`
+    : "Нет данных по ЗП";
+  $("#anKpiTotal").textContent = `${s.total || 0}`;
+  $("#anKpiSalPctSub").textContent = `${s.with_salary_pct || 0}% с ЗП (${s.with_salary || 0} из ${s.total || 0})`;
+  $("#anKpiResv").textContent = `${s.reservation_count || 0} / ${s.remote_count || 0}`;
+  $("#anKpiDailySub").textContent = `Почасовых/дневных: ${s.daily_count || 0} · воен.: ${s.military_count || 0} · мед.: ${s.medical_count || 0}`;
+
+  if (state.data) renderSourceBars(state.data, an);
+
+  // Salary histogram
+  const buckets = an.buckets || [];
+  const maxB = Math.max(...buckets.map((b) => b.count), 1);
+  $("#anSalaryBuckets").innerHTML = buckets.map((b) => {
+    const h = b.count ? Math.max(8, Math.round((b.count / maxB) * 100)) : 3;
+    return `<div class="chart-col" title="${esc(b.label)} грн: ${b.count} вак. (${b.pct}%)">
+      <div class="chart-val">${b.count}</div>
+      <div class="chart-bar-wrap"><div class="chart-bar" style="height:${h}%; background:linear-gradient(180deg, var(--green), var(--accent));"></div></div>
+      <div class="chart-lbl">${esc(b.label)}</div>
+    </div>`;
+  }).join("");
+
+  // Categories
+  const cats = an.categories || [];
+  const maxCat = Math.max(...cats.map((c) => c.count), 1);
+  $("#anCategories").innerHTML = cats.length
+    ? cats.map((c) => {
+        const w = Math.max(4, Math.round((c.count / maxCat) * 100));
+        return `<div class="an-cat-row">
+          <div>
+            <div class="an-cat-name">${esc(c.name)}</div>
+            <div class="an-cat-meta">${c.count} вак. (${c.share_pct}%) · с ЗП: ${c.monthly_count}</div>
+          </div>
+          <div class="an-cat-bar-wrap"><div class="an-cat-bar-fill" style="width:${w}%"></div></div>
+          <div class="an-cat-sal">${fmtUah(c.median)}<small>${c.avg ? `ср. ${fmtUah(c.avg)}` : "без ЗП"}</small></div>
+        </div>`;
+      }).join("")
+    : `<div class="empty-state"><p>Пока недостаточно данных для разбивки по сферам.</p></div>`;
+
+  // Top vacancies
+  const tops = an.top_vacancies || [];
+  $("#anTopVacancies").innerHTML = tops.length
+    ? tops.map((v, idx) => {
+        const sm = SOURCE_META[v.source] || { label: v.source, cls: "badge-status" };
+        const resv = v.reservation ? `<span class="badge badge-offer">🛡 Бронь</span>` : "";
+        const titleHtml = v.url
+          ? `<a class="an-top-title" href="${esc(v.url)}" target="_blank" rel="noopener">${idx + 1}. ${esc(v.title)}</a>`
+          : `<span class="an-top-title">${idx + 1}. ${esc(v.title)}</span>`;
+        return `<div class="an-top-row">
+          <div class="an-top-left">
+            ${titleHtml}
+            <div class="an-top-sub">
+              <span class="badge ${sm.cls}">${esc(sm.label)}</span>
+              <span>${esc(v.category)}</span>
+              ${v.company ? `<span>🏢 ${esc(v.company)}</span>` : ""}
+              ${v.city ? `<span>📍 ${esc(v.city)}</span>` : ""}
+              ${resv}
+            </div>
+          </div>
+          <div class="an-sal-badge">${esc(v.salary || fmtUah(v.salary_mid))}</div>
+        </div>`;
+      }).join("")
+    : `<div class="empty-state"><p>Нет вакансий с месячной зарплатой в текущей выборке.</p></div>`;
+
+  // Top companies
+  const comps = an.top_companies || [];
+  $("#anTopCompanies").innerHTML = comps.length
+    ? comps.map((c) => `<div class="an-top-row">
+        <div class="an-top-left">
+          <div style="font-size:13.5px; font-weight:600;">${esc(c.company)}</div>
+          <div class="an-top-sub">${c.count} ваканс.</div>
+        </div>
+        <div class="an-sal-badge">${c.median ? `мед. ${fmtUah(c.median)}` : "без ЗП"}</div>
+      </div>`).join("")
+    : `<div class="empty-state"><p>Нет данных по компаниям.</p></div>`;
+
+  // Hourly activity (group into 12 two-hour slots so bars stay crisp on mobile)
+  const hrs = an.by_hour || [];
+  const slots = [];
+  for (let i = 0; i < 24; i += 2) {
+    const a = hrs[i] ? hrs[i].count : 0;
+    const b = hrs[i + 1] ? hrs[i + 1].count : 0;
+    slots.push({ label: `${String(i).padStart(2, "0")}`, count: a + b, title: `${String(i).padStart(2, "0")}:00–${String(i + 2).padStart(2, "0")}:00` });
+  }
+  const maxH = Math.max(...slots.map((x) => x.count), 1);
+  $("#anHourChart").innerHTML = slots.map((x) => {
+    const h = x.count ? Math.max(8, Math.round((x.count / maxH) * 100)) : 3;
+    return `<div class="chart-col" title="${esc(x.title)}: ${x.count} вак.">
+      <div class="chart-val">${x.count || ""}</div>
+      <div class="chart-bar-wrap"><div class="chart-bar" style="height:${h}%"></div></div>
+      <div class="chart-lbl">${esc(x.label)}</div>
+    </div>`;
+  }).join("");
+}
+
+document.querySelectorAll("#anSrcPills .pill").forEach((p) => {
+  p.addEventListener("click", () => {
+    state.anSource = p.dataset.ansrc;
+    loadAnalytics();
+  });
+});
+$("#anNoMil").addEventListener("click", () => {
+  state.anNoMil = !state.anNoMil;
+  loadAnalytics();
+});
+$("#anNoMed").addEventListener("click", () => {
+  state.anNoMed = !state.anNoMed;
+  loadAnalytics();
+});
+$("#btnRefreshStats").addEventListener("click", () => {
+  loadState();
+});
 
 // ── Events ──
 document.querySelectorAll(".nav-btn").forEach((b) => {

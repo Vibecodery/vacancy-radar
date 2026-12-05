@@ -24,7 +24,8 @@ vacancy-radar/
 │   ├── config.py             # настройки (Settings), валидация, нормализация опечаток, логирование
 │   ├── core/
 │   │   ├── models.py         # Vacancy, SourceHealth, CycleReport, URL-санитайзинг
-│   │   ├── filters.py        # RU/UK синонимы, города, анти-военный фильтр, парсинг ЗП
+│   │   ├── filters.py        # RU/UK синонимы, города, анти-военный и анти-мед фильтры, ЗП
+│   │   ├── analytics.py      # аналитика рынка: медиана, P25–P75, гистограмма, сферы и топы
 │   │   ├── security.py       # PBKDF2-HMAC-SHA256 хэши паролей, сессионные токены, инвайт-коды
 │   │   ├── http.py           # httpx + per-host pacing + curl_cffi TLS fallback
 │   │   └── engine.py         # мультипользовательский MonitoringEngine + EventBus (SSE)
@@ -51,7 +52,7 @@ vacancy-radar/
 ├── web_server.py             # автономный Web-дашборд без Telegram
 ├── smoke.py                  # CLI-диагностика парсеров
 ├── start.bat / start_bg.bat / stop.bat / start_web.bat # запуск на Windows (консоль или тихий фон)
-├── tests/                    # автотесты (25 тестов: фильтры, парсеры, БД, движок, Web, Bot)
+├── tests/                    # автотесты (26 тестов: фильтры, парсеры, БД, движок, аналитика, Web, Bot)
 ├── requirements.txt / .env.example
 └── Dockerfile / docker-compose.yml / vacancy_bot.service
 ```

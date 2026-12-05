@@ -531,6 +531,62 @@ mark.kw-hit {
 }
 .adm-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
+/* ── Market Analytics ── */
+.an-toolbar { margin-bottom: 16px; }
+.an-cat-row {
+  display: grid;
+  grid-template-columns: minmax(175px, 230px) 1fr auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.an-cat-name { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.an-cat-meta { font-size: 11.5px; color: var(--text-dim); margin-top: 2px; }
+.an-cat-bar-wrap { height: 10px; border-radius: 99px; background: rgba(127, 137, 165, 0.16); overflow: hidden; }
+.an-cat-bar-fill { height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width 0.3s ease; }
+.an-cat-sal { text-align: right; font-family: var(--mono); font-size: 13px; font-weight: 650; color: var(--green); white-space: nowrap; }
+.an-cat-sal small { display: block; font-size: 11px; font-weight: 400; color: var(--text-dim); }
+
+.an-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.an-top-left { min-width: 0; flex: 1; }
+.an-top-title { font-size: 13.5px; font-weight: 600; color: var(--text); text-decoration: none; display: inline-block; }
+.an-top-title:hover { color: var(--accent-hover); text-decoration: underline; }
+.an-top-sub { font-size: 12px; color: var(--text-muted); margin-top: 3px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.an-sal-badge {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--green);
+  background: var(--green-soft);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  padding: 5px 10px;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+.an-hour-bars { gap: 4px; }
+.an-hour-bars .chart-lbl { font-size: 10px; }
+.an-hour-bars .chart-val { font-size: 10px; }
+
+@media (max-width: 960px) {
+  .an-cat-row { grid-template-columns: 1fr auto; }
+  .an-cat-bar-wrap { grid-column: 1 / -1; }
+  .an-top-row { flex-direction: column; align-items: flex-start; }
+}
+
 @media (max-width: 960px) {
   .app { grid-template-columns: 1fr; }
   .sidebar {

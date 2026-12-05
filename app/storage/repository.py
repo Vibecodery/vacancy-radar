@@ -12,6 +12,7 @@ from typing import Any
 import aiosqlite
 
 from app.config import ALL_SOURCES, CRM_STAGES, Settings, parse_csv, settings as default_settings
+from app.core.analytics import compute_market_analytics
 from app.core.filters import norm_text, salary_uah, token_in_text
 from app.core.models import Vacancy, normalize_company
 from app.storage.db import DatabaseManager
@@ -1282,3 +1283,37 @@ class Storage:
             "crm": crm,
             "days": days,
         }
+
+    async def market_analytics(
+        self,
+        *,
+        user_id: int | None = None,
+        cfg: Settings | None = None,
+        exclude_military: bool = False,
+        exclude_medical: bool = False,
+        source: str = "",
+        include_hidden: bool = False,
+    ) -> dict[str, Any]:
+        """Возвращает детальную рыночную аналитику (зарплаты, сферы, топы) по базе пользователя."""
+        uid = self._uid(user_id)
+        where = "uv.user_id = ?" + ("" if include_hidden else " AND uv.hidden = 0")
+        async with self.db.execute(
+            f"""
+            SELECT s.key, s.source, s.title, s.url, s.company, s.city, s.salary, s.salary_sort,
+                   s.employment, s.published, s.description, s.remote,
+                   uv.first_seen, uv.notified, uv.saved, uv.hidden, uv.stage, uv.note, uv.updated_at
+            FROM user_vacancies uv
+            JOIN seen s ON s.key = uv.vacancy_key
+            WHERE {where}
+            ORDER BY uv.first_seen DESC
+            """,
+            (uid,),
+        ) as cur:
+            rows = [_row_to_dict(r) for r in await cur.fetchall()]
+        return compute_market_analytics(
+            rows,
+            cfg or default_settings,
+            exclude_military=exclude_military,
+            exclude_medical=exclude_medical,
+            source=source,
+        )

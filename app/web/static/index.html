@@ -360,25 +360,88 @@
     <section id="viewStats" class="hidden">
       <div class="page-header">
         <div>
-          <h1 class="page-title">Статистика и здоровье парсеров</h1>
-          <div class="page-sub">Активность за последние 7 дней, распределение по площадкам и воронка CRM</div>
+          <h1 class="page-title">📊 Аналитика рынка и зарплат</h1>
+          <div class="page-sub" id="anSubtitle">Честная статистика по вашей базе (медиана, коридор P25–P75, сферы, площадки и топ вакансий)</div>
+        </div>
+        <button class="btn" id="btnRefreshStats">🔄 Обновить</button>
+      </div>
+
+      <div class="toolbar an-toolbar">
+        <div class="pill-group" id="anSrcPills">
+          <button class="pill active" data-ansrc="">Все сайты</button>
+          <button class="pill" data-ansrc="workua">Work.ua</button>
+          <button class="pill" data-ansrc="rabota">robota.ua</button>
+          <button class="pill" data-ansrc="olx">OLX</button>
+        </div>
+        <div class="pill-group">
+          <button class="pill" id="anNoMil">🪖 Без военных</button>
+          <button class="pill" id="anNoMed">🏥 Без медицины</button>
         </div>
       </div>
+
+      <div class="kpi-grid" id="anKpiGrid">
+        <div class="kpi-card">
+          <div class="kpi-label">💰 Медианная ЗП</div>
+          <div class="kpi-val" id="anKpiMedian" style="color:var(--green);">—</div>
+          <div class="kpi-sub" id="anKpiAvgSub">Средняя: —</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">📐 Коридор рынка (P25–P75)</div>
+          <div class="kpi-val" id="anKpiCorridor" style="font-size:20px;">—</div>
+          <div class="kpi-sub" id="anKpiMinMaxSub">Мин–Макс: —</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">📊 Выборка / с ЗП</div>
+          <div class="kpi-val" id="anKpiTotal">0</div>
+          <div class="kpi-sub" id="anKpiSalPctSub">0% с зарплатой</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">🛡 Бронь / 🌍 Удалёнка</div>
+          <div class="kpi-val" id="anKpiResv">0 / 0</div>
+          <div class="kpi-sub" id="anKpiDailySub">Почасовых/дневных: 0</div>
+        </div>
+      </div>
+
       <div class="settings-grid">
+        <div class="panel">
+          <div class="panel-title">📊 Распределение зарплат (грн/мес)</div>
+          <div class="panel-hint">Середина вилки, без почасовых ставок и явных опечаток</div>
+          <div class="chart-bars" id="anSalaryBuckets"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">📡 Площадки: объём и медиана ЗП</div>
+          <div class="panel-hint">Сравнение Work.ua, robota.ua и OLX по вашей базе</div>
+          <div id="sourceBars"></div>
+        </div>
+        <div class="panel full">
+          <div class="panel-title">🏷 Сферы и профессии: спрос и зарплаты</div>
+          <div class="panel-hint">Сколько вакансий в каждой категории и какая медианная / средняя зарплата</div>
+          <div id="anCategories"></div>
+        </div>
+        <div class="panel full">
+          <div class="panel-title">🏆 Топ самых высокооплачиваемых вакансий</div>
+          <div class="panel-hint">Реалистичные месячные предложения из текущей выборки</div>
+          <div id="anTopVacancies"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">🏢 Самые активные работодатели</div>
+          <div class="panel-hint">Компании с наибольшим числом вакансий в вашей базе</div>
+          <div id="anTopCompanies"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-title">⏰ Когда выходят вакансии (по часам)</div>
+          <div class="panel-hint">Распределение поступлений в течение суток</div>
+          <div class="chart-bars an-hour-bars" id="anHourChart"></div>
+        </div>
         <div class="panel">
           <div class="panel-title">📈 Активность за 7 дней</div>
           <div class="panel-hint">Количество найденных вакансий по дням</div>
           <div class="chart-bars" id="daysChart"></div>
         </div>
         <div class="panel">
-          <div class="panel-title">📡 Распределение по сайтам</div>
-          <div class="panel-hint">Всего уникальных записей в базе и статус последнего цикла</div>
-          <div id="sourceBars"></div>
-        </div>
-        <div class="panel full">
           <div class="panel-title">📋 Воронка откликов (мини-CRM)</div>
           <div class="panel-hint">Распределение отслеживаемых вакансий по этапам</div>
-          <div class="kpi-grid" id="crmFunnel" style="margin-bottom:0;"></div>
+          <div class="kpi-grid" id="crmFunnel" style="margin-bottom:0; grid-template-columns:repeat(2,minmax(0,1fr));"></div>
         </div>
       </div>
     </section>

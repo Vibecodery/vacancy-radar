@@ -360,3 +360,57 @@ class TestWebAndBotUI(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len((await r_adm_ext.json())["users"]), 3)
             finally:
                 await st.close()
+
+    async def test_market_analytics_api_salary_cleaning_and_filters(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Settings(
+                db_path=Path(td) / "analytics.db",
+                keywords=[],
+                exclude=[],
+                cities=["Запорожье"],
+                web_token="an_tok",
+                no_military=True,
+                no_medical=True,
+            )
+            st = Storage(cfg.db_path)
+            await st.connect(cfg)
+            try:
+                vacs = [
+                    Vacancy(source="workua", id="1", title="Водій категорії B", company="Логіст", city="Запоріжжя", salary="25 000 – 35 000 грн", url="https://x/1"),
+                    Vacancy(source="olx", id="2", title="Водій бензовоза", city="Запоріжжя", salary="40 000 - 900 000 грн. за місяць", url="https://x/2"),
+                    Vacancy(source="rabota", id="3", title="Продавець-консультант", company="Рітейл", city="Запоріжжя", salary="18 000 – 22 000 грн", url="https://x/3"),
+                    Vacancy(source="olx", id="4", title="Вантажник (щоденна оплата)", city="Запоріжжя", salary="800 - 1 300 грн. за місяць", url="https://x/4"),
+                    Vacancy(source="olx", id="5", title="Стрілець в Сили ТрО ЗСУ", city="Запоріжжя", salary="30 000 - 190 000 грн. за місяць", url="https://x/5"),
+                    Vacancy(source="workua", id="6", title="Фармацевт", company="Аптека АНЦ", city="Запоріжжя", salary="24 000 грн", url="https://x/6"),
+                ]
+                for src in ("workua", "rabota", "olx"):
+                    await st.filter_new([], source=src, cfg=cfg)
+                    src_vacs = [v for v in vacs if v.source == src]
+                    if src_vacs:
+                        await st.filter_new(src_vacs, source=src, cfg=cfg)
+                engine = MonitoringEngine(st, fetcher=AsyncMock(), cfg=cfg)
+                dash = WebDashboard(engine=engine)
+                headers = {"X-Web-Token": "an_tok"}
+
+                async with TestClient(TestServer(dash.build_app())) as client:
+                    # По умолчанию уважает no_military=True & no_medical=True (остаются 4 гражданские)
+                    r = await client.get("/api/analytics", headers=headers)
+                    self.assertEqual(r.status, 200)
+                    data = await r.json()
+                    s = data["summary"]
+                    self.assertEqual(s["total"], 4)
+                    self.assertEqual(s["monthly_count"], 3)
+                    self.assertEqual(s["daily_count"], 1)
+                    # Середины: 30000, 40000 (900k опечатка отброшена!), 20000 -> медиана 30000, средняя 30000
+                    self.assertEqual(s["median"], 30000)
+                    self.assertEqual(s["avg"], 30000)
+                    self.assertEqual(s["max"], 40000)
+                    self.assertEqual(s["military_count"], 1)
+                    self.assertEqual(s["medical_count"], 1)
+
+                    # Если выключить оба фильтра — попадают все 6
+                    r_all = await client.get("/api/analytics?exclude_military=0&exclude_medical=0", headers=headers)
+                    d_all = await r_all.json()
+                    self.assertEqual(d_all["summary"]["total"], 6)
+            finally:
+                await st.close()
