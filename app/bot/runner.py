@@ -196,11 +196,19 @@ class VacancyBot:
 
         self.bot = Bot(self.cfg.bot_token, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
         await self.storage.apply_to_settings(self.cfg)
-        try:
-            me = await self.bot.get_me()
-            self.bot_username = me.username or ""
-        except Exception as exc:
-            log.warning("Не удалось получить username бота: %s", exc)
+        # При автозапуске Windows сеть может подняться с задержкой — мягко ждём доступности Telegram API
+        for attempt in range(1, 31):
+            try:
+                me = await self.bot.get_me()
+                self.bot_username = me.username or ""
+                break
+            except Exception as exc:
+                if attempt == 1:
+                    log.warning("Ожидание сети при старте (Telegram API недоступен): %s", exc)
+                if attempt >= 30:
+                    log.warning("Не удалось получить username бота после %d попыток: %s", attempt, exc)
+                    break
+                await asyncio.sleep(3.0)
         try:
             await self.bot.set_my_commands(
                 [

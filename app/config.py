@@ -6,6 +6,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 import re
+import sys
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -129,6 +130,7 @@ class Settings:
     no_agencies: bool = field(default_factory=lambda: os.getenv("NO_AGENCIES", "0") == "1")
     has_phone: bool = field(default_factory=lambda: os.getenv("HAS_PHONE", "0") == "1")
     no_military: bool = field(default_factory=lambda: os.getenv("NO_MILITARY", "0") == "1")
+    no_medical: bool = field(default_factory=lambda: os.getenv("NO_MEDICAL", "0") == "1")
 
     # --- шаблон быстрого отклика (визитка без резюме) ---
     reply_template: str = field(
@@ -218,6 +220,7 @@ class Settings:
             "no_agencies",
             "has_phone",
             "no_military",
+            "no_medical",
             "strict_salary",
             "require_all_keywords",
             "cross_source_dedup",
@@ -267,6 +270,7 @@ class Settings:
             "no_agencies": self.no_agencies,
             "has_phone": self.has_phone,
             "no_military": self.no_military,
+            "no_medical": self.no_medical,
             "reply_template": self.reply_template,
             "cross_source_dedup": self.cross_source_dedup,
             "enabled_sources": list(self.enabled_sources),
@@ -309,6 +313,7 @@ class Settings:
             "no_agencies": self.no_agencies,
             "has_phone": self.has_phone,
             "no_military": self.no_military,
+            "no_medical": self.no_medical,
             "reply_template": self.reply_template,
             "cross_source_dedup": self.cross_source_dedup,
             "enabled_sources": list(self.enabled_sources),
@@ -332,11 +337,12 @@ def setup_logging(log_path: Path | None = None, level: int = logging.INFO) -> No
     if root.handlers:
         return
 
-    fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
-    console = logging.StreamHandler()
-    console.setFormatter(fmt)
     root.setLevel(level)
-    root.addHandler(console)
+    if sys.stderr is not None:
+        fmt = logging.Formatter("%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
+        console = logging.StreamHandler()
+        console.setFormatter(fmt)
+        root.addHandler(console)
 
     target_log = log_path or settings.log_path
     try:

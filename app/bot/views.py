@@ -131,6 +131,8 @@ async def render_home(engine: "MonitoringEngine", user_id: int | None = None) ->
         flags.append("без агентств")
     if cfg.no_military:
         flags.append("без военных")
+    if cfg.no_medical:
+        flags.append("без медицины")
     if cfg.has_phone:
         flags.append("с тел.")
     if cfg.cross_source_dedup:
@@ -251,6 +253,7 @@ def render_filters(engine: "MonitoringEngine", cfg: Settings | None = None) -> t
                 InlineKeyboardButton(text=f"{flag_icon(c.reservation)} 🛡️ Бронь", callback_data="ui:f:resv"),
             ],
             [InlineKeyboardButton(text=f"{flag_icon(c.no_military)} 🪖 Без военных (ЗСУ / ТрО / в/ч)", callback_data="ui:f:nomil")],
+            [InlineKeyboardButton(text=f"{flag_icon(c.no_medical)} 🏥 Без медицины (врачи / аптеки)", callback_data="ui:f:nomed")],
             [
                 InlineKeyboardButton(text=f"{flag_icon(c.no_agencies)} 🏢 Без агентств", callback_data="ui:f:noag"),
                 InlineKeyboardButton(text=f"{flag_icon(c.has_phone)} 📞 С тел. (Work)", callback_data="ui:f:phone"),

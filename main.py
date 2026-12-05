@@ -78,8 +78,10 @@ if __name__ == "__main__":
             asyncio.run(main())
     except RuntimeError as exc:
         if str(exc) == "already_running":
-            print("Vacancy Radar уже запущен! Закройте старое окно перед повторным запуском.")
+            if sys.stdout is not None:
+                print("Vacancy Radar уже запущен! Закройте старое окно перед повторным запуском.")
             raise SystemExit(1)
         raise
     except KeyboardInterrupt:
-        print("Остановлено пользователем")
+        if sys.stdout is not None:
+            print("Остановлено пользователем")

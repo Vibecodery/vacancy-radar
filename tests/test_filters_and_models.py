@@ -6,7 +6,7 @@ from datetime import datetime
 import unittest
 
 from app.config import Settings, is_quiet_now
-from app.core.filters import allowed, is_military_vacancy, salary_uah
+from app.core.filters import allowed, is_medical_vacancy, is_military_vacancy, salary_uah
 from app.core.models import Vacancy
 
 
@@ -156,3 +156,37 @@ class TestFilters(unittest.TestCase):
         for vac in civilian_cases:
             self.assertFalse(is_military_vacancy(vac), f"False positive on civilian: {vac.title} | {vac.company}")
             self.assertTrue(allowed(vac, s_on), f"Should allow civilian: {vac.title}")
+
+    def test_no_medical_filter_blocks_medical_and_keeps_civilian(self) -> None:
+        s_on = Settings(keywords=[], exclude=[], cities=[], no_medical=True)
+        s_off = Settings(keywords=[], exclude=[], cities=[], no_medical=False)
+
+        medical_cases = [
+            Vacancy(source="workua", id="m1", title="Фармацевт", company="Аптека АНЦ", url="https://x/m1"),
+            Vacancy(source="rabota", id="m2", title="Асистент стоматолога, медична сестра", company="Nikolov Dental Clinic", url="https://x/m2"),
+            Vacancy(source="rabota", id="m3", title="Завідувач аптеки", company="Аптека АНЦ", url="https://x/m3"),
+            Vacancy(source="rabota", id="m4", title="Медичний представник ОТС", company="КРКА Україна", url="https://x/m4"),
+            Vacancy(source="workua", id="m5", title="Операційна сестра", company="Оливия, медицинская клиника", url="https://x/m5"),
+            Vacancy(source="rabota", id="m6", title="Медичний реєстратор", company="ОН Клінік", url="https://x/m6"),
+            Vacancy(source="rabota", id="m7", title="Фахівець з медичної підтримки", company="ДТЕК", url="https://x/m7"),
+            Vacancy(source="olx", id="m8", title="Ветеринарний лікар / фельдшер", url="https://x/m8"),
+            Vacancy(source="workua", id="m9", title="Лаборант", company="Сінево Україна", description="Медична лабораторія", url="https://x/m9"),
+            Vacancy(source="rabota", id="m10", title="Спеціаліст в кабінет", description="Вимоги: середня спеціальна медична освіта, забір венозної крові", url="https://x/m10"),
+        ]
+        for vac in medical_cases:
+            self.assertTrue(is_medical_vacancy(vac), f"Should detect medical: {vac.title} | {vac.company}")
+            self.assertFalse(allowed(vac, s_on), f"Should block medical: {vac.title}")
+            self.assertTrue(allowed(vac, s_off), f"Should allow when no_medical=False: {vac.title}")
+
+        non_medical_cases = [
+            Vacancy(source="olx", id="c1", title="Продавець-консультант (р-н 9 лікарні; правий берег)", url="https://x/c1"),
+            Vacancy(source="rabota", id="c2", title="Комірник, комплектувальник", company="Оптіма-фарм, ЛТД", description="Провідний дистриб'ютор медичних препаратів", url="https://x/c2"),
+            Vacancy(source="rabota", id="c3", title="Вантажник", company="Нова пошта", description="Офіційне працевлаштування, медичне страхування, медогляд", url="https://x/c3"),
+            Vacancy(source="workua", id="c4", title="Повар в кафе", description="Наявність медичної книжки обов'язкова", url="https://x/c4"),
+            Vacancy(source="rabota", id="c5", title="Інспектор з військового обліку", company="Starlight Media", description="Найбільша медіагрупа", url="https://x/c5"),
+            Vacancy(source="workua", id="c6", title="Комірник в офіс", company="Zemits Ukraine", description="Виробник косметологічного обладнання для клінік", url="https://x/c6"),
+            Vacancy(source="workua", id="c7", title="Охоронець в клініку", company="Приватна клініка", description="Охорона приміщення", url="https://x/c7"),
+        ]
+        for vac in non_medical_cases:
+            self.assertFalse(is_medical_vacancy(vac), f"False positive on non-medical: {vac.title} | {vac.company}")
+            self.assertTrue(allowed(vac, s_on), f"Should allow non-medical: {vac.title}")

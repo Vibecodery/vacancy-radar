@@ -436,6 +436,7 @@ function renderSettingsForm(s) {
   $("#swReservation").checked = !!s.reservation;
   $("#swNoAgencies").checked = !!s.no_agencies;
   $("#swNoMilitary").checked = !!s.no_military;
+  $("#swNoMedical").checked = !!s.no_medical;
   $("#swHasPhone").checked = !!s.has_phone;
   $("#swCross").checked = !!s.cross_source_dedup;
   $("#swAllKw").checked = !!s.require_all_keywords;
@@ -757,6 +758,7 @@ $("#btnSaveSettings").addEventListener("click", async () => {
         reservation: $("#swReservation").checked,
         no_agencies: $("#swNoAgencies").checked,
         no_military: $("#swNoMilitary").checked,
+        no_medical: $("#swNoMedical").checked,
         has_phone: $("#swHasPhone").checked,
         reply_template: $("#inReplyTemplate").value.trim(),
         cross_source_dedup: $("#swCross").checked,

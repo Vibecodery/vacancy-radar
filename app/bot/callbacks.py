@@ -458,6 +458,7 @@ class TelegramUI:
                 "resv": ("reservation", not cfg.reservation),
                 "noag": ("no_agencies", not cfg.no_agencies),
                 "nomil": ("no_military", not cfg.no_military),
+                "nomed": ("no_medical", not cfg.no_medical),
                 "phone": ("has_phone", not cfg.has_phone),
                 "cross": ("cross_source_dedup", not cfg.cross_source_dedup),
                 "allkw": ("require_all_keywords", not cfg.require_all_keywords),

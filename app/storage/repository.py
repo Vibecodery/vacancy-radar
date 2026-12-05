@@ -142,6 +142,7 @@ def _default_new_user_profile() -> dict[str, Any]:
         "no_agencies": False,
         "has_phone": False,
         "no_military": True,
+        "no_medical": False,
         "reply_template": "Здравствуйте! Интересует вакансия «{title}». Готов обсудить детали и приступить к работе.",
         "cross_source_dedup": True,
         "enabled_sources": list(ALL_SOURCES),
@@ -273,7 +274,7 @@ class Storage:
                 updates[num_key] = prefs[num_key].strip()
         for bool_key in (
             "no_experience", "disability", "no_cv", "students", "reservation",
-            "no_agencies", "has_phone", "no_military", "strict_salary",
+            "no_agencies", "has_phone", "no_military", "no_medical", "strict_salary",
             "require_all_keywords", "cross_source_dedup", "quiet_enabled",
         ):
             if bool_key in prefs:
