@@ -222,16 +222,19 @@ async def render_home(engine: "MonitoringEngine", user_id: int | None = None) ->
         rows.append([InlineKeyboardButton(text=f"👑 Админка · Юзеры и инвайты{badge}", callback_data="ui:admin")])
     if stats["pending"] > 0:
         insert_pos = 2 if (engine.cfg.web_enabled and engine.cfg.web_public_url.startswith("https://")) else 1
-        rows.insert(
-            insert_pos,
-            [
-                InlineKeyboardButton(
-                    text=f"📬 Отправить из очереди ({stats['pending']})",
-                    callback_data="q:more",
-                ),
-                InlineKeyboardButton(text="✅ Очистить очередь", callback_data="q:clear"),
-            ],
-        )
+        pend = int(stats["pending"])
+        if pend > cfg.max_send_per_cycle:
+            q_row = [
+                InlineKeyboardButton(text=f"📬 Показать {cfg.max_send_per_cycle}", callback_data="q:more"),
+                InlineKeyboardButton(text=f"📨 Все ({pend})", callback_data="q:all"),
+                InlineKeyboardButton(text="✅ Пропустить", callback_data="q:clear"),
+            ]
+        else:
+            q_row = [
+                InlineKeyboardButton(text=f"📨 Показать все ({pend})", callback_data="q:all"),
+                InlineKeyboardButton(text="✅ Пропустить", callback_data="q:clear"),
+            ]
+        rows.insert(insert_pos, q_row)
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 

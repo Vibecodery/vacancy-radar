@@ -414,3 +414,92 @@ class TestWebAndBotUI(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(d_all["summary"]["total"], 6)
             finally:
                 await st.close()
+
+    async def test_queue_more_dedup_on_rapid_clicks_and_show_all(self) -> None:
+        import asyncio
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from app.bot.notifier import queue_action_markup
+
+        # 1. Проверяем наличие кнопок «Показать 10», «Показать все (110)» и «Пропустить все»
+        mk = queue_action_markup(110, 10, include_home=True)
+        cbs = [btn.callback_data for row in mk.inline_keyboard for btn in row]
+        self.assertIn("q:more", cbs)
+        self.assertIn("q:all", cbs)
+        self.assertIn("q:clear", cbs)
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Settings(
+                db_path=Path(td) / "queue.db",
+                keywords=[],
+                exclude=[],
+                cities=[],
+                max_send_per_cycle=5,
+                tg_pause=0.0,
+            )
+            st = Storage(cfg.db_path)
+            await st.connect(cfg)
+            try:
+                await st.filter_new([], source="workua", cfg=cfg)
+                vacs = [
+                    Vacancy(source="workua", id=str(i), title=f"Job #{i}", city="Запоріжжя", url=f"https://x/{i}")
+                    for i in range(1, 16)
+                ]
+                await st.filter_new(vacs, source="workua", cfg=cfg)
+                self.assertEqual(await st.count_pending(), 15)
+
+                engine = MonitoringEngine(st, fetcher=AsyncMock(), cfg=cfg)
+                bot_app = VacancyBot(storage=st, fetcher=engine.fetcher, cfg=cfg, engine=engine)
+                bot_app.bot = AsyncMock()
+                admin = await st.get_admin_user()
+                self.assertIsNotNone(admin)
+
+                delivered: list[str] = []
+
+                async def fake_send(_bot, _chat_id, vac: Vacancy) -> bool:
+                    await asyncio.sleep(0.02)
+                    delivered.append(vac.dedup_id)
+                    return True
+
+                def make_cb(data: str):
+                    msg = SimpleNamespace(
+                        chat=SimpleNamespace(id=777),
+                        edit_text=AsyncMock(),
+                        delete=AsyncMock(),
+                    )
+                    return SimpleNamespace(data=data, message=msg, answer=AsyncMock())
+
+                with patch("app.bot.callbacks.send_vacancy", side_effect=fake_send):
+                    # 2. Имитируем 5 мгновенных повторных нажатий «Показать 5» подряд
+                    clicks = [make_cb("q:more") for _ in range(5)]
+                    await asyncio.gather(*(bot_app.ui._handle_queue_action(c, admin) for c in clicks))
+                    # Ждём завершения фоновой задачи отправки
+                    if bot_app._tasks:
+                        await asyncio.gather(*list(bot_app._tasks))
+
+                    # Должно отправиться ровно 5 УНИКАЛЬНЫХ карточек (без дублей!), 10 осталось
+                    self.assertEqual(len(delivered), 5)
+                    self.assertEqual(len(set(delivered)), 5)
+                    self.assertEqual(await st.count_pending(), 10)
+                    # Старое верхнее сообщение удалено, а свежий футер отправлен в самый низ
+                    clicks[0].message.delete.assert_awaited()
+                    self.assertGreaterEqual(bot_app.bot.send_message.await_count, 1)
+                    # Повторные клики получили мгновенный ответ «уже отправляется»
+                    busy_answers = [
+                        c.answer.call_args[0][0]
+                        for c in clicks
+                        if c.answer.called and "уже отправляется" in c.answer.call_args[0][0]
+                    ]
+                    self.assertEqual(len(busy_answers), 4)
+
+                    # 3. Теперь нажимаем «Показать все» — доотправляются все оставшиеся 10 без дублей
+                    cb_all = make_cb("q:all")
+                    await bot_app.ui._handle_queue_action(cb_all, admin)
+                    if bot_app._tasks:
+                        await asyncio.gather(*list(bot_app._tasks))
+
+                    self.assertEqual(len(delivered), 15)
+                    self.assertEqual(len(set(delivered)), 15)
+                    self.assertEqual(await st.count_pending(), 0)
+            finally:
+                await st.close()

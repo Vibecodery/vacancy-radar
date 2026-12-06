@@ -167,20 +167,37 @@ async def send_vacancy(bot: "Bot", chat_id: int, vac: Vacancy) -> bool:
     return False
 
 
+def queue_action_markup(
+    pending_count: int,
+    batch_limit: int,
+    *,
+    include_home: bool = True,
+) -> InlineKeyboardMarkup:
+    """Клавиатура управления накопленной очередью: «Показать N», «Показать все», «Пропустить»."""
+    rows: list[list[InlineKeyboardButton]] = []
+    if pending_count > batch_limit:
+        rows.append(
+            [
+                InlineKeyboardButton(text=f"📬 Показать ещё {batch_limit}", callback_data="q:more"),
+                InlineKeyboardButton(text=f"📨 Показать все ({pending_count})", callback_data="q:all"),
+            ]
+        )
+    else:
+        rows.append([InlineKeyboardButton(text=f"📨 Показать все ({pending_count})", callback_data="q:all")])
+
+    bottom: list[InlineKeyboardButton] = [InlineKeyboardButton(text="✅ Пропустить все", callback_data="q:clear")]
+    if include_home:
+        bottom.append(InlineKeyboardButton(text="🎛 Панель", callback_data="ui:home"))
+    rows.append(bottom)
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
 async def send_overflow_notice(bot: "Bot", chat_id: int, pending_count: int, batch_limit: int) -> None:
     text = (
         f"📦 <b>В очереди ещё {pending_count} новых вакансий</b>\n"
         f"Чтобы не заспамить чат, за цикл отправлено {batch_limit} самых свежих."
     )
-    markup = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(text=f"📬 Показать ещё {min(pending_count, batch_limit)}", callback_data="q:more"),
-                InlineKeyboardButton(text="✅ Пропустить все", callback_data="q:clear"),
-            ],
-            [InlineKeyboardButton(text="🎛 Панель управления", callback_data="ui:home")],
-        ]
-    )
+    markup = queue_action_markup(pending_count, batch_limit, include_home=True)
     try:
         await bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, reply_markup=markup)
     except Exception as exc:
@@ -193,18 +210,7 @@ async def send_quiet_digest(bot: "Bot", chat_id: int, pending_count: int, batch_
         f"За это время накопилось <b>{pending_count}</b> новых вакансий.\n"
         f"Нажмите кнопку ниже, чтобы посмотреть их в чате или пропустить."
     )
-    markup = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=f"📬 Показать первые {min(pending_count, batch_limit)}",
-                    callback_data="q:more",
-                ),
-                InlineKeyboardButton(text="✅ Пропустить все", callback_data="q:clear"),
-            ],
-            [InlineKeyboardButton(text="🎛 Панель управления", callback_data="ui:home")],
-        ]
-    )
+    markup = queue_action_markup(pending_count, batch_limit, include_home=True)
     try:
         await bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, reply_markup=markup)
     except Exception as exc:

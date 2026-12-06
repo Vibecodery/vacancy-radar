@@ -15,7 +15,14 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Message
 
 from app.bot import views
-from app.bot.notifier import STAGE_LABELS, STAGE_SHORT, format_message, send_vacancy, vacancy_markup
+from app.bot.notifier import (
+    STAGE_LABELS,
+    STAGE_SHORT,
+    format_message,
+    queue_action_markup,
+    send_vacancy,
+    vacancy_markup,
+)
 from app.config import Settings, normalize_hhmm
 from app.core.filters import allowed, canon_city
 from app.core.models import Vacancy, normalize_company
@@ -60,6 +67,9 @@ class TelegramUI:
         self._pending_input: dict[int, tuple[str, str | None, float]] = {}
         # chat_id -> последний поисковый запрос по базе
         self._last_search: dict[int, str] = {}
+        # user_id -> защита от повторных кликов «Показать 10 / Показать все» и флаг остановки
+        self._queue_sending: set[int] = set()
+        self._queue_cancel: dict[int, asyncio.Event] = {}
 
     @property
     def engine(self):
@@ -933,7 +943,20 @@ class TelegramUI:
         uid = int(user["id"])
         cfg = await self._user_cfg(user)
 
+        if data == "q:stop":
+            ev = self._queue_cancel.get(uid)
+            if ev is not None:
+                ev.set()
+                await cb.answer("⏹ Останавливаю отправку...")
+            else:
+                await safe_edit(cb.message, "⏹ Отправка уже завершена.")
+                await cb.answer("Отправка не активна")
+            return
+
         if data == "q:clear":
+            ev = self._queue_cancel.get(uid)
+            if ev is not None:
+                ev.set()
             cleared = await self.storage.mark_all_pending_seen(user_id=uid)
             self.engine.events.emit("state_changed", {"queue_cleared": cleared}, user_id=uid)
             await safe_edit(
@@ -946,68 +969,183 @@ class TelegramUI:
             await cb.answer("Очередь очищена")
             return
 
-        if data == "q:more":
-            blocked = await self.storage.get_blocked_company_norms(uid)
-            raw_pending = await self.storage.get_pending(limit=max(50, cfg.max_send_per_cycle * 5), user_id=uid)
-            if not raw_pending:
-                await safe_edit(cb.message, "✅ В очереди больше нет новых вакансий.")
-                await cb.answer("Очередь пуста")
+        if data in ("q:more", "q:all"):
+            # Атомарная защита от повторных/многократных нажатий (без await между проверкой и захватом!)
+            if uid in self._queue_sending:
+                await cb.answer("⏳ Очередь уже отправляется — подождите или нажмите «⏹ Остановить».")
                 return
 
-            batch: list[Vacancy] = []
-            skipped_keys: list[str] = []
-            for vac in raw_pending:
-                if allowed(vac, cfg, blocked_companies=blocked):
-                    if len(batch) < cfg.max_send_per_cycle:
-                        batch.append(vac)
-                else:
-                    skipped_keys.append(vac.dedup_id)
+            send_all = data == "q:all"
+            max_to_send = None if send_all else cfg.max_send_per_cycle
 
-            if skipped_keys:
-                await self.storage.mark_skipped(skipped_keys, user_id=uid)
+            self._queue_sending.add(uid)
+            cancel_ev = asyncio.Event()
+            self._queue_cancel[uid] = cancel_ev
 
-            if not batch:
-                left = await self.storage.count_pending(uid)
-                self.engine.events.emit("state_changed", {"queue_pruned": len(skipped_keys)}, user_id=uid)
-                note = (
-                    f"🧹 Отсеяно устаревших по текущим фильтрам: {len(skipped_keys)}. "
-                    + (f"В очереди осталось: {left}." if left else "Очередь пуста.")
+            try:
+                total_pending = await self.storage.count_pending(uid)
+                if total_pending <= 0:
+                    self._queue_sending.discard(uid)
+                    self._queue_cancel.pop(uid, None)
+                    await safe_edit(cb.message, "✅ В очереди больше нет новых вакансий.")
+                    await cb.answer("Очередь пуста")
+                    return
+
+                target_n = total_pending if send_all else min(total_pending, cfg.max_send_per_cycle)
+                await cb.answer(f"📬 Отправляю {target_n} вакансий...")
+
+                # Сразу убираем кнопки «Показать 10 / Все» со старого сообщения, чтобы их нельзя было нажать повторно
+                stop_kb = InlineKeyboardMarkup(
+                    inline_keyboard=[[InlineKeyboardButton(text="⏹ Остановить отправку", callback_data="q:stop")]]
                 )
-                await safe_edit(cb.message, note)
-                await cb.answer("Устаревшие вакансии отфильтрованы")
-                return
+                label = f"всю очередь ({total_pending} шт.)" if send_all else f"{target_n} из {total_pending} в очереди"
+                await safe_edit(cb.message, f"⏳ <b>Отправляю {label}…</b>", stop_kb)
 
-            await cb.answer(f"📬 Отправляю {len(batch)} вакансий...")
-            sent_keys: list[str] = []
-            for vac in batch:
-                if await send_vacancy(self.app.bot, chat_id, vac):
-                    sent_keys.append(vac.dedup_id)
-                    if cfg.tg_pause > 0:
-                        await asyncio.sleep(cfg.tg_pause)
-                else:
-                    break
-            await self.storage.mark_sent(sent_keys, user_id=uid)
-            self.engine.events.emit("state_changed", {"sent_from_queue": len(sent_keys)}, user_id=uid)
-            left = await self.storage.count_pending(uid)
-            skipped_note = f" (отсеяно по фильтрам: {len(skipped_keys)})" if skipped_keys else ""
-            if left > 0:
-                await safe_edit(
-                    cb.message,
-                    f"📬 Отправлено: {len(sent_keys)}{skipped_note}. <b>В очереди осталось ещё {left}.</b>",
-                    InlineKeyboardMarkup(
-                        inline_keyboard=[
-                            [
-                                InlineKeyboardButton(
-                                    text=f"📬 Показать ещё {min(left, cfg.max_send_per_cycle)}",
-                                    callback_data="q:more",
-                                ),
-                                InlineKeyboardButton(text="✅ Пропустить все", callback_data="q:clear"),
-                            ]
-                        ]
+                task = asyncio.create_task(
+                    self._drain_queue_worker(
+                        uid=uid,
+                        chat_id=chat_id,
+                        status_msg=cb.message,
+                        cfg=cfg,
+                        max_to_send=max_to_send,
+                        cancel_ev=cancel_ev,
                     ),
+                    name=f"queue-drain-u{uid}",
                 )
+                tasks_bag = getattr(self.app, "_tasks", None)
+                if isinstance(tasks_bag, set):
+                    tasks_bag.add(task)
+                    task.add_done_callback(tasks_bag.discard)
+            except Exception:
+                self._queue_sending.discard(uid)
+                self._queue_cancel.pop(uid, None)
+                raise
+
+    async def _drain_queue_worker(
+        self,
+        *,
+        uid: int,
+        chat_id: int,
+        status_msg: Message,
+        cfg: Settings,
+        max_to_send: int | None,
+        cancel_ev: asyncio.Event,
+    ) -> None:
+        """Последовательно отправляет очередь без дублей, фиксируя каждую карточку в SQLite сразу после отправки."""
+        sent_count = 0
+        skipped_count = 0
+        failed_delivery = False
+        seen_in_run: set[str] = set()
+        bot = self.app.bot
+
+        try:
+            if bot is None:
+                return
+            blocked = await self.storage.get_blocked_company_norms(uid)
+
+            while not cancel_ev.is_set():
+                if max_to_send is not None and sent_count >= max_to_send:
+                    break
+
+                chunk = await self.storage.get_pending(limit=100, user_id=uid)
+                chunk = [v for v in chunk if v.dedup_id not in seen_in_run]
+                if not chunk:
+                    break
+
+                progressed = False
+                for vac in chunk:
+                    if cancel_ev.is_set():
+                        break
+                    if max_to_send is not None and sent_count >= max_to_send:
+                        break
+                    seen_in_run.add(vac.dedup_id)
+
+                    if not allowed(vac, cfg, blocked_companies=blocked):
+                        await self.storage.mark_skipped([vac.dedup_id], user_id=uid)
+                        skipped_count += 1
+                        progressed = True
+                        continue
+
+                    ok = await send_vacancy(bot, chat_id, vac)
+                    if not ok:
+                        failed_delivery = True
+                        break
+
+                    # Фиксируем сразу после успешной доставки — повторов быть не может даже при остановке/сбое
+                    await self.storage.mark_sent([vac.dedup_id], user_id=uid)
+                    sent_count += 1
+                    progressed = True
+
+                    if cfg.tg_pause > 0 and (max_to_send is None or sent_count < max_to_send):
+                        try:
+                            await asyncio.wait_for(cancel_ev.wait(), timeout=cfg.tg_pause)
+                            break
+                        except asyncio.TimeoutError:
+                            pass
+
+                if failed_delivery or not progressed:
+                    break
+        except Exception as exc:
+            log.warning("Ошибка отправки очереди user=%d: %s", uid, exc)
+        finally:
+            self._queue_sending.discard(uid)
+            self._queue_cancel.pop(uid, None)
+            self.engine.events.emit(
+                "state_changed",
+                {"sent_from_queue": sent_count, "queue_pruned": skipped_count},
+                user_id=uid,
+            )
+            left = await self.storage.count_pending(uid)
+            skipped_note = f" (отсеяно по фильтрам: {skipped_count})" if skipped_count else ""
+
+            if cancel_ev.is_set():
+                top_txt = f"⏹ <b>Отправка остановлена.</b> Успели отправить: {sent_count}{skipped_note}."
+            elif sent_count == 0 and skipped_count > 0:
+                top_txt = f"🧹 Отсеяно устаревших по текущим фильтрам: {skipped_count}."
+            elif failed_delivery:
+                top_txt = f"⚠️ Отправка прервана (ошибка Telegram). Отправлено: {sent_count}{skipped_note}."
             else:
-                await safe_edit(
-                    cb.message,
-                    f"✅ Все подходящие вакансии из очереди отправлены ({len(sent_keys)} шт.{skipped_note}).",
+                top_txt = f"📬 Из очереди отправлено: <b>{sent_count}</b>{skipped_note}."
+
+            if left > 0:
+                if sent_count > 0 and bot is not None:
+                    # Удаляем верхнее временное сообщение и отправляем свежее В САМЫЙ НИЗ под карточками
+                    try:
+                        await status_msg.delete()
+                    except Exception:
+                        await safe_edit(status_msg, top_txt)
+                    try:
+                        await bot.send_message(
+                            chat_id,
+                            f"{top_txt}\n📦 <b>В очереди осталось ещё {left} вакансий</b>",
+                            parse_mode=ParseMode.HTML,
+                            reply_markup=queue_action_markup(left, cfg.max_send_per_cycle, include_home=True),
+                        )
+                    except Exception as exc:
+                        log.warning("Не удалось отправить футер очереди: %s", exc)
+                else:
+                    await safe_edit(
+                        status_msg,
+                        f"{top_txt}\n📦 <b>В очереди осталось: {left}.</b>",
+                        queue_action_markup(left, cfg.max_send_per_cycle, include_home=True),
+                    )
+            else:
+                done_kb = InlineKeyboardMarkup(
+                    inline_keyboard=[[InlineKeyboardButton(text="🎛 Панель управления", callback_data="ui:home")]]
                 )
+                if sent_count > 0 and bot is not None:
+                    try:
+                        await status_msg.delete()
+                    except Exception:
+                        await safe_edit(status_msg, top_txt)
+                    try:
+                        await bot.send_message(
+                            chat_id,
+                            f"✅ <b>Очередь полностью разобрана</b> ({sent_count} шт.{skipped_note}).",
+                            parse_mode=ParseMode.HTML,
+                            reply_markup=done_kb,
+                        )
+                    except Exception as exc:
+                        log.warning("Не удалось отправить итог очереди: %s", exc)
+                else:
+                    await safe_edit(status_msg, f"✅ {top_txt} Очередь полностью разобрана.", done_kb)
